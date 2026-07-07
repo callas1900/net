@@ -1,0 +1,887 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>深海の生命 — 3Dライフゲーム</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@500;700&family=Zen+Kaku+Gothic+New:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{--ink:#dfe8ff;--dim:#7c89ad;--glass:rgba(10,16,34,.55);--line:rgba(125,251,255,.18);--accent:#7dfbff}
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{height:100%;overflow:hidden}
+  body{
+    background:radial-gradient(120% 90% at 50% 10%, #0a1226 0%, #04070f 60%, #01030a 100%);
+    color:var(--ink);font-family:'Zen Kaku Gothic New',sans-serif;
+    -webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent;
+    user-select:none;-webkit-user-select:none;
+  }
+  #stage{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:none;-webkit-touch-callout:none}
+  #stage:active{cursor:grabbing}
+
+  .veil{position:fixed;inset:0;pointer-events:none;
+    background:radial-gradient(80% 60% at 50% 45%, transparent 55%, rgba(1,3,10,.55) 100%)}
+  /* かすかな粒子の膜 — 光に質感を与える */
+  .grain{position:fixed;inset:-60%;pointer-events:none;opacity:.05;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    animation:grain 8s steps(7) infinite}
+  @keyframes grain{
+    0%{transform:translate(0,0)}14%{transform:translate(-3%,2%)}
+    28%{transform:translate(2%,-3%)}42%{transform:translate(-2%,-2%)}
+    57%{transform:translate(3%,1%)}71%{transform:translate(-1%,3%)}
+    85%{transform:translate(2%,2%)}100%{transform:translate(0,0)}
+  }
+
+  header{position:fixed;top:28px;left:32px;pointer-events:none}
+  header h1{font-family:'Shippori Mincho',serif;font-weight:700;font-size:clamp(20px,2.4vw,30px);
+    letter-spacing:.34em;color:var(--ink);text-shadow:0 0 24px rgba(125,251,255,.25)}
+  header p{margin-top:8px;font-size:11px;letter-spacing:.28em;color:var(--dim)}
+  header .poem{font-family:'Shippori Mincho',serif;font-size:12px;letter-spacing:.2em;
+    color:rgba(159,178,220,.55);margin-top:14px}
+  #gen{position:fixed;top:32px;right:36px;text-align:right;pointer-events:none}
+  #gen .num{font-family:'Shippori Mincho',serif;font-size:clamp(22px,3vw,34px);font-weight:500;
+    color:var(--accent);text-shadow:0 0 18px rgba(125,251,255,.45);font-variant-numeric:tabular-nums}
+  #gen .label{font-size:10px;letter-spacing:.4em;color:var(--dim);margin-top:2px}
+  #pop{font-size:11px;letter-spacing:.18em;color:var(--dim);margin-top:6px;font-variant-numeric:tabular-nums}
+
+  .panel{
+    position:fixed;left:50%;bottom:calc(26px + env(safe-area-inset-bottom));transform:translateX(-50%);
+    display:flex;align-items:center;gap:18px;flex-wrap:wrap;justify-content:center;
+    padding:12px 20px;border-radius:999px;background:var(--glass);border:1px solid var(--line);
+    backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    box-shadow:0 8px 40px rgba(0,0,0,.5), inset 0 0 30px rgba(125,251,255,.03);
+    max-width:min(94vw,760px);
+  }
+  .tuner{display:contents} /* デスクトップでは中身をそのまま並べる */
+  #tuneBtn,.panel-fab{display:none} /* どちらもスマホでのみ現れる */
+  .panel button{
+    font-family:inherit;font-size:12px;letter-spacing:.2em;color:var(--ink);
+    background:transparent;border:1px solid var(--line);border-radius:999px;padding:9px 20px;
+    cursor:pointer;transition:border-color .25s, box-shadow .25s, color .25s;
+  }
+  .panel button:hover{border-color:var(--accent);box-shadow:0 0 14px rgba(125,251,255,.25)}
+  .panel button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .panel button.primary{color:#03121a;background:var(--accent);border-color:var(--accent);font-weight:500}
+  .panel button.primary:hover{box-shadow:0 0 22px rgba(125,251,255,.55)}
+
+  .ctrl{display:flex;flex-direction:column;gap:5px;align-items:stretch;min-width:110px}
+  .ctrl label{font-size:9px;letter-spacing:.34em;color:var(--dim)}
+  .ctrl input[type=range]{-webkit-appearance:none;appearance:none;height:2px;border-radius:2px;
+    background:rgba(125,251,255,.25);cursor:pointer}
+  .ctrl input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;
+    border-radius:50%;background:var(--accent);box-shadow:0 0 10px rgba(125,251,255,.7)}
+  .ctrl input[type=range]::-moz-range-thumb{width:12px;height:12px;border:none;border-radius:50%;
+    background:var(--accent);box-shadow:0 0 10px rgba(125,251,255,.7)}
+  .ctrl select{font-family:inherit;font-size:11px;letter-spacing:.1em;color:var(--ink);
+    background:transparent;border:1px solid var(--line);border-radius:8px;padding:6px 8px;cursor:pointer}
+  .ctrl select option{background:#0a1226;color:var(--ink)}
+
+  footer{position:fixed;bottom:8px;left:0;right:0;text-align:center;pointer-events:none;
+    font-size:9px;letter-spacing:.3em;color:rgba(124,137,173,.5)}
+
+  @media (max-width:640px){
+    header{left:18px;top:calc(14px + env(safe-area-inset-top))}
+    #gen{right:20px;top:calc(16px + env(safe-area-inset-top))}
+    footer{display:none}
+    /* パネルは普段は畳まれ、隅の✦ボタンから呼び出す */
+    .panel{
+      gap:10px;padding:12px 16px;border-radius:26px;max-width:94vw;
+      bottom:calc(72px + env(safe-area-inset-bottom));
+      opacity:0;pointer-events:none;
+      transform:translateX(-50%) translateY(10px);
+      transition:opacity .25s ease, transform .25s ease;
+    }
+    body.panel-open .panel{opacity:1;pointer-events:auto;transform:translateX(-50%)}
+    .panel-fab{
+      display:flex;align-items:center;justify-content:center;position:fixed;z-index:30;
+      right:calc(14px + env(safe-area-inset-right));bottom:calc(14px + env(safe-area-inset-bottom));
+      width:46px;height:46px;border-radius:50%;
+      background:var(--glass);border:1px solid var(--line);color:var(--accent);
+      backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+      font-size:16px;line-height:1;cursor:pointer;box-shadow:0 4px 24px rgba(0,0,0,.45);
+      transition:transform .25s ease, color .25s ease;
+    }
+    body.panel-open .panel-fab{transform:rotate(45deg);color:var(--ink)}
+    #tuneBtn{display:inline-block}
+    .tuner{display:none;width:100%;flex-wrap:wrap;justify-content:center;gap:14px 18px;padding-top:6px}
+    .panel.open .tuner{display:flex} /* 「調整」で開くドロワー */
+    .ctrl{min-width:120px;flex:1 1 40%}
+  }
+  @media (pointer:coarse){ /* 指で押しやすい大きさに */
+    .panel button{padding:12px 20px}
+    .ctrl input[type=range]{height:4px}
+    .ctrl input[type=range]::-webkit-slider-thumb{width:18px;height:18px}
+    .ctrl input[type=range]::-moz-range-thumb{width:18px;height:18px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    .grain{animation:none}
+    .panel button,.panel,.panel-fab{transition:none}
+  }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div class="veil"></div>
+<div class="grain"></div>
+
+<header>
+  <h1>深海の生命</h1>
+  <p>3D GAME OF LIFE</p>
+  <p class="poem">泡沫の光、めぐる生死。</p>
+</header>
+
+<div id="gen">
+  <div class="num" id="genNum">0</div>
+  <div class="label">GENERATION</div>
+  <div id="pop">生存 0</div>
+</div>
+
+<button id="panelFab" class="panel-fab" aria-expanded="false" aria-controls="panel" aria-label="操作パネルを開く">✦</button>
+
+<div class="panel" id="panel" role="group" aria-label="操作">
+  <button id="playBtn" class="primary" aria-label="一時停止">一時停止</button>
+  <button id="resetBtn">生成し直す</button>
+  <button id="viewBtn">中から見る</button>
+  <button id="tuneBtn" aria-expanded="false" aria-controls="tuner">調整</button>
+  <div class="tuner" id="tuner">
+    <div class="ctrl">
+      <label for="gridSize">格子の大きさ</label>
+      <input id="gridSize" type="range" min="12" max="34" step="2" value="22">
+    </div>
+    <div class="ctrl">
+      <label for="speed">周期</label>
+      <input id="speed" type="range" min="120" max="1600" step="20" value="620">
+    </div>
+    <div class="ctrl">
+      <label for="density">初期密度</label>
+      <input id="density" type="range" min="8" max="45" step="1" value="24">
+    </div>
+    <div class="ctrl">
+      <label for="rule">法則</label>
+      <select id="rule">
+        <option value="5766" selected>5766 — 揺らめく群体</option>
+        <option value="4555">4555 — 増殖する結晶</option>
+      </select>
+    </div>
+    <div class="ctrl">
+      <label for="shape">姿</label>
+      <select id="shape">
+        <option value="star" selected>星の光</option>
+        <option value="cube">光の結晶</option>
+      </select>
+    </div>
+    <div class="ctrl">
+      <label for="motion">ゆらぎ（星の光）</label>
+      <input id="motion" type="range" min="0" max="200" step="5" value="100">
+    </div>
+    <div class="ctrl">
+      <label for="spin">自転（結晶）</label>
+      <input id="spin" type="range" min="0" max="200" step="5" value="100">
+    </div>
+  </div>
+</div>
+
+<footer>ドラッグで回転 ・ ホイールで距離 ・ クリックで生命を注入</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(() => {
+  'use strict';
+  const { sin, cos, abs, exp, sqrt, floor, round, hypot, PI } = Math;
+  const TAU = PI * 2;
+  const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+  const $ = id => document.getElementById(id);
+  const on = (id, ev, fn) => $(id).addEventListener(ev, fn);
+
+  // ------------------------- 定数と状態 -------------------------
+  let N = 22;                              // 格子の一辺（UIで変更可）
+  let CELLS = N * N * N;
+  let HALF = (N - 1) / 2;
+  const SPACING = 1.0;                     // 格子の間隔
+
+  const RULES = {
+    '5766': { survive: new Set([5, 6, 7]), birth: new Set([6]) }, // Bays (1987)
+    '4555': { survive: new Set([4, 5]),    birth: new Set([5]) },
+  };
+  let rule = RULES['5766'];
+
+  let grid, next, age;                     // 生死・次世代バッファ・生存世代数
+  let scaleCur, scaleTgt;                  // 表示スケール（補間）
+  let phase, animT;                        // 明滅フェーズ(0:定常 1:誕生 2:消滅 3:亡骸)と経過時間
+  let instToCell, jitter;                  // 描画点→セル番号 / 個体差 — 同じ命は二つとない
+
+  const BIRTH_FLASH = 0.7;                 // 誕生の閃光の時間（秒）
+  const BIRTH_DUR = 4.0;                   // 閃光の後、幼い光が鎮まるまでの時間（秒）
+  const DEATH_DUR = 1.4;                   // 消滅の明滅時間（秒）
+  const REMNANT_DUR = 5.0;                 // 亡骸がとどまる時間（秒）
+
+  let generation = 0;
+  let playing = true;
+  let stepInterval = 1720 - 620;           // 周期スライダー(620)に対応する初期値
+  let seedDensity = 0.24;
+  let lastStep = 0;
+  let beatPh = 0;                          // 世代の潮の位相 — 2πでちょうど一世代
+  let motionAmt = 1;                       // ゆらぎの強さ（0〜2、1が標準）
+  let spinAmt = 1;                         // 結晶の自転の速さ（0〜2、1が標準）
+  let spinPhase = 0;                       // 自転の位相 — 積分するので速さを変えても跳ねない
+  let viewMode = 'outside';                // 'outside' 外から眺める / 'inside' 中に立つ
+  let cellStyle = 'star';                  // 'star' 星の光 / 'cube' 光の結晶
+
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const isCoarse = matchMedia('(pointer: coarse)').matches;   // タッチ端末
+  const isNarrow = matchMedia('(max-width: 640px)');          // スマホ幅
+
+  const idx = (x, y, z) => (z * N + y) * N + x;
+
+  // ------------------------- three.js 基盤 -------------------------
+  const canvas = $('stage');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.autoClear = false;
+  renderer.setClearColor(0x04070f, 1);
+
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x04070f, 0.016);
+  const camera = new THREE.PerspectiveCamera(46, 1, 0.1, 400);
+
+  // ------------------------- 幻想の下地：星雲と残光 -------------------------
+  // 画面を消去する代わりに「流れる星雲」を薄く重ね塗りする。
+  // 前フレームの光がわずかに残り、明滅や視点の動きが尾を引く。
+  const fadeCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const fadeScene = new THREE.Scene();
+  const nebulaMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uFade: { value: reducedMotion ? 1.0 : 0.22 }, // 小さいほど残光が長い
+      uAspect: { value: 1 },
+      uLow: { value: isCoarse ? 1 : 0 },            // タッチ端末では雲のきめを一段軽く
+    },
+    depthTest: false, depthWrite: false, transparent: true,
+    vertexShader: `
+      varying vec2 vUv;
+      void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+    fragmentShader: `
+      precision mediump float;
+      varying vec2 vUv;
+      uniform float uTime; uniform float uFade; uniform float uAspect; uniform float uLow;
+      float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float noise(vec2 p){
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1,0)), f.x),
+                   mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), f.x), f.y);
+      }
+      float fbm(vec2 p){
+        float v = 0.0, a = 0.5;
+        for (int k = 0; k < 4; k++) {
+          if (k == 3 && uLow > 0.5) break; // 軽量モードでは最深のきめを省く
+          v += a * noise(p); p *= 2.03; a *= 0.5;
+        }
+        return v;
+      }
+      void main() {
+        vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0) * 2.6;
+        float t = uTime * 0.02;
+        vec2 warp = vec2(fbm(p + t), fbm(p - t * 1.3));          // 雲がゆっくり流れる
+        float n = fbm(p * 1.4 + warp * 1.6 + vec2(t * 0.7, -t * 0.4));
+        vec3 deep   = vec3(0.012, 0.022, 0.055);                  // 深淵
+        vec3 indigo = vec3(0.055, 0.10, 0.24);                    // 藍の雲
+        vec3 violet = vec3(0.13, 0.06, 0.22);                     // 菫のかすみ
+        vec3 teal   = vec3(0.02, 0.14, 0.16);                     // 青緑の吐息
+        vec3 col = deep;
+        col = mix(col, indigo, smoothstep(0.45, 0.85, n) * 0.55);
+        col = mix(col, violet, smoothstep(0.62, 0.95, fbm(p * 0.8 - warp + t)) * 0.4);
+        col = mix(col, teal,   smoothstep(0.70, 1.00, fbm(p * 2.2 + warp * 0.5 - t)) * 0.25);
+        float vig = smoothstep(1.9, 0.35, length(vUv - 0.5) * 2.0);
+        col *= 0.55 + 0.45 * vig;                                  // 中央がほのかに明るい
+        gl_FragColor = vec4(col, uFade);
+      }`
+  });
+  fadeScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), nebulaMat));
+
+  // ------------------------- カメラ軌道 -------------------------
+  // 常に格子の中心を注視。内部視点では theta/phi をそのまま「見回す向き」として使う
+  const target = new THREE.Vector3(0, 0, 0);
+  const orbit = { theta: 0.8, phi: 1.12, radius: N * 2.35, fitted: false, autoSpeed: reducedMotion ? 0 : 0.055 };
+  const lookDir = new THREE.Vector3(), lookTmp = new THREE.Vector3();
+
+  function applyCamera() {
+    const { theta, phi, radius } = orbit;
+    lookDir.set(sin(phi) * cos(theta), cos(phi), sin(phi) * sin(theta));
+    if (viewMode === 'inside') {
+      camera.position.copy(target);
+      camera.lookAt(lookTmp.copy(target).add(lookDir));
+    } else {
+      camera.position.copy(lookDir).multiplyScalar(radius).add(target);
+      camera.lookAt(target);
+    }
+  }
+  // 格子全体が画面に収まる距離
+  function fitRadius() {
+    const half = (N * SPACING) * sqrt(3) / 2;                  // 外接球の半径
+    const fitH = half / Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+    return Math.max(fitH, fitH / camera.aspect) * 1.12;
+  }
+  const radiusLimits = r => clamp(r, 2.5, fitRadius() * 2.4); // 群れの間近まで寄れる
+
+  // ------------------------- 二つの姿 -------------------------
+  // 星の光 — 白熱の芯・色づく暈・群れを包む薄衣（シェーダーで描く）
+  const STAR = 2.0; // 星の基本サイズ（ワールド単位）
+  const starGeo = new THREE.BufferGeometry();
+  let posAttr, colAttr, sizeAttr, glowAttr; // 実体はallocate()で確保する
+  const starMat = new THREE.ShaderMaterial({
+    uniforms: { uPx: { value: 1 }, uFar: { value: 60 } },
+    vertexShader: `
+      attribute vec3 aColor;
+      attribute float aSize;
+      attribute float aGlow;
+      varying vec3 vColor;
+      varying float vGlow;
+      varying float vFade;
+      uniform float uPx;
+      uniform float uFar;
+      void main() {
+        vColor = aColor;
+        vGlow = aGlow;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        float dist = -mv.z;
+        vFade = clamp(1.5 - dist / uFar, 0.45, 1.0); // 奥の光は静かに沈み、手前の命が立つ
+        gl_PointSize = min(aSize * uPx / dist, 400.0);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      precision mediump float;
+      varying vec3 vColor;
+      varying float vGlow;
+      varying float vFade;
+      void main() {
+        vec2 uv = gl_PointCoord * 2.0 - 1.0;
+        float d = length(uv);
+        if (d > 1.0) discard;
+        float core = exp(-d * d * 12.0);         // 一つひとつの命の芯
+        float halo = exp(-d * d * 3.6) * 0.32;   // 年齢の色をまとう暈（重なりで飽和しない強さ）
+        float veil = exp(-d * 3.4) * 0.10;       // 群れを包むかすかな共有の光
+        vec3 col = vColor * (halo + veil)
+                 + vec3(1.0, 0.97, 0.92) * core * vGlow * 0.85;
+        float edge = smoothstep(1.0, 0.72, d);
+        gl_FragColor = vec4(col * edge * vFade, 1.0);
+      }`,
+    blending: THREE.AdditiveBlending, depthWrite: false, transparent: true,
+  });
+  const stars = new THREE.Points(starGeo, starMat);
+  stars.frustumCulled = false;
+  scene.add(stars);
+
+  // 光の結晶 — 機構の姿（実体はallocate()で確保する）
+  const cubeGeo = new THREE.BoxGeometry(1, 1, 1);
+  const cubeMat = new THREE.MeshBasicMaterial({
+    transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  let cubeMesh = null;
+
+  // ------------------------- 情景 -------------------------
+  const addPoints = (pos, opts) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const p = new THREE.Points(g, new THREE.PointsMaterial(
+      { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, ...opts }));
+    scene.add(p);
+    return p;
+  };
+  // 境界の淡い檻（水槽）— 形状はallocate()で作る
+  const cage = new THREE.LineSegments(
+    new THREE.BufferGeometry(),
+    new THREE.LineBasicMaterial({ color: 0x33406e, transparent: true, opacity: 0.22 }));
+  scene.add(cage);
+  // 深海の浮遊塵
+  const dustPos = new Float32Array(380 * 3);
+  for (let i = 0; i < dustPos.length; i++) dustPos[i] = (Math.random() - 0.5) * N * 4;
+  const dust = addPoints(dustPos, { color: 0x5f79c4, size: 0.14, opacity: 0.42 });
+  // はるか遠くの恒星の帳 — 世界の外にも光がある
+  const farPos = new Float32Array(700 * 3);
+  for (let i = 0; i < 700; i++) {
+    const u = Math.random() * 2 - 1, a = Math.random() * TAU;
+    const r = sqrt(1 - u * u), R = 250 + Math.random() * 40;
+    farPos.set([r * cos(a) * R, u * R, r * sin(a) * R], i * 3);
+  }
+  addPoints(farPos, { color: 0x9db4e8, size: 1.6, sizeAttenuation: false, fog: false, opacity: 0.55 });
+
+  // ------------------------- 色：年齢のグラデーション -------------------------
+  // 誕生: 氷青 → 成熟: 群青 → 老齢: 菫 → 最古: 珊瑚
+  const stops = ['#8ffcff', '#4f7dff', '#a44cff', '#ff5f9e'].map(c => new THREE.Color(c));
+  const tmpColor = new THREE.Color();
+  const whiteHot = new THREE.Color('#f2ffff');
+  const ashCold = new THREE.Color('#4a5578'); // 火の落ちた亡骸の色
+  function colorForAge(a) {
+    const t = Math.min(a / 14, 1) * (stops.length - 1);
+    const i = Math.min(floor(t), stops.length - 2);
+    return tmpColor.copy(stops[i]).lerp(stops[i + 1], t - i);
+  }
+
+  // ------------------------- ライフゲーム本体 -------------------------
+  // 格子サイズに応じてすべての領域を確保し直す
+  function allocate(n) {
+    N = n; CELLS = N * N * N; HALF = (N - 1) / 2;
+    const F32 = () => new Float32Array(CELLS);
+    grid = new Uint8Array(CELLS); next = new Uint8Array(CELLS); phase = new Uint8Array(CELLS);
+    age = new Uint16Array(CELLS); instToCell = new Int32Array(CELLS);
+    scaleCur = F32(); scaleTgt = F32(); animT = F32(); jitter = F32();
+    for (let i = 0; i < CELLS; i++) jitter[i] = 0.82 + (((i * 2654435761) % 1000) / 1000) * 0.36;
+
+    const attr = sz => new THREE.BufferAttribute(new Float32Array(CELLS * sz), sz).setUsage(THREE.DynamicDrawUsage);
+    starGeo.setAttribute('position', posAttr = attr(3));
+    starGeo.setAttribute('aColor',  colAttr  = attr(3));
+    starGeo.setAttribute('aSize',   sizeAttr = attr(1));
+    starGeo.setAttribute('aGlow',   glowAttr = attr(1));
+    starGeo.setDrawRange(0, 0);
+
+    if (cubeMesh) { scene.remove(cubeMesh); cubeMesh.dispose(); }
+    cubeMesh = new THREE.InstancedMesh(cubeGeo, cubeMat, CELLS);
+    cubeMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    cubeMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(CELLS * 3), 3);
+    cubeMesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    cubeMesh.count = 0;
+    cubeMesh.frustumCulled = false;
+    cubeMesh.visible = (cellStyle === 'cube');
+    scene.add(cubeMesh);
+
+    cage.geometry.dispose();
+    cage.geometry = new THREE.EdgesGeometry(new THREE.BoxGeometry(N * SPACING, N * SPACING, N * SPACING));
+    dust.scale.setScalar(N / 22);
+    scene.fog.density = 0.016 * 22 / N;
+
+    orbit.fitted = false; // 新しい大きさに合わせてカメラを再フィット
+    resize();
+  }
+
+  function seed() {
+    grid.fill(0); age.fill(0); scaleTgt.fill(0); phase.fill(0); animT.fill(0);
+    generation = 0;
+    const R = N * 0.32; // 中央の球状領域に播種
+    for (let z = 0; z < N; z++)
+      for (let y = 0; y < N; y++)
+        for (let x = 0; x < N; x++) {
+          const dx = x - HALF, dy = y - HALF, dz = z - HALF;
+          if (dx*dx + dy*dy + dz*dz <= R*R && Math.random() < seedDensity) {
+            const i = idx(x, y, z);
+            grid[i] = 1; age[i] = 1; scaleTgt[i] = 1;
+          }
+        }
+    updateHud();
+  }
+
+  function step() {
+    for (let z = 0; z < N; z++) {
+      const zm = (z + N - 1) % N, zp = (z + 1) % N;
+      for (let y = 0; y < N; y++) {
+        const ym = (y + N - 1) % N, yp = (y + 1) % N;
+        for (let x = 0; x < N; x++) {
+          const xm = (x + N - 1) % N, xp = (x + 1) % N;
+          const i = idx(x, y, z);
+          let n = -grid[i]; // 27近傍の和から自分を引く
+          for (const zz of [zm, z, zp])
+            for (const yy of [ym, y, yp])
+              for (const xx of [xm, x, xp]) n += grid[idx(xx, yy, zz)];
+          next[i] = (grid[i] ? rule.survive : rule.birth).has(n) ? 1 : 0;
+        }
+      }
+    }
+    // 世代は一斉に交代する。それがライフゲーム
+    for (let i = 0; i < CELLS; i++) {
+      if (next[i]) {
+        if (grid[i]) { age[i]++; }
+        else { age[i] = 1; phase[i] = 1; animT[i] = 0; }  // 誕生
+        scaleTgt[i] = 1;
+      } else {
+        if (grid[i]) { phase[i] = 2; animT[i] = 0; }      // 消滅 — 年齢は退色の色計算のため保持
+        scaleTgt[i] = 0;
+      }
+    }
+    [grid, next] = [next, grid];
+    generation++;
+    updateHud();
+  }
+
+  function updateHud() {
+    let pop = 0;
+    for (let i = 0; i < CELLS; i++) pop += grid[i];
+    $('genNum').textContent = generation;
+    $('pop').textContent = '生存 ' + pop.toLocaleString('ja-JP');
+  }
+
+  // ------------------------- 描画更新 -------------------------
+  const m4 = new THREE.Matrix4();  // 結晶モード用の一時オブジェクト
+  const vP = new THREE.Vector3(), vS = new THREE.Vector3();
+  const qR = new THREE.Quaternion(), eR = new THREE.Euler();
+  const cubeCol = new THREE.Color();
+
+  function updateStars(dt) {
+    const t = performance.now() * 0.001;
+    const star = cellStyle === 'star';
+    const tide = 0.5 - 0.5 * cos(beatPh);        // 潮 — 世代交代の瞬間は凪ぎ、間で満ちる
+    const scan = (beatPh / TAU) * (N + 6) - 3;   // 走査線 — 下から上へ一世代でちょうど一巡
+    const camP = camera.position, uFarV = starMat.uniforms.uFar.value;
+    let count = 0;
+
+    for (let z = 0; z < N; z++)
+      for (let y = 0; y < N; y++)
+        for (let x = 0; x < N; x++) {
+          const i = idx(x, y, z);
+          if (phase[i]) animT[i] += dt;
+
+          // 消滅は明滅しながら縮み、亡骸はさらにゆっくり薄れる
+          const k = phase[i] === 3 ? 0.3 : (scaleTgt[i] === 0 ? 1.4 : 5.2);
+          const ease = reducedMotion ? 1 : Math.min(dt * k, 1);
+          scaleCur[i] += (scaleTgt[i] - scaleCur[i]) * ease;
+          const s = scaleCur[i], jit = jitter[i];
+
+          let c, size, glow;
+          let ox = 0, oy = 0, oz = 0; // 格子点からの漂い
+
+          if (phase[i] === 3) {
+            // 亡骸：火は落ちても、痕跡は冷えた燠火として長くとどまる
+            const env = Math.max(1 - animT[i] / REMNANT_DUR, 0);
+            size = Math.max(s, reducedMotion ? 0.25 * env : 0);
+            if (env <= 0 || size < 0.015) { phase[i] = 0; scaleCur[i] = 0; continue; }
+            const e = star ? env * env : env; // 星は後半ほど静かに、結晶は直線的に薄れる
+            c = colorForAge(age[i] > 0 ? age[i] : 1).lerp(ashCold, 0.7);
+            c.multiplyScalar(0.06 + 0.26 * e);
+            glow = 0.08 * e; // 芯の火はほぼ落ちている
+            if (!reducedMotion && star) {
+              // 海雪 — 生前の揺蕩いの名残が冷めながら、雪の揺れに入れ替わり、静かに沈んでいく。
+              // 結晶の残像は蛍光体 — その場から動かず薄れるだけ
+              const f = 0.5 + jit * 0.45;
+              const amp = 0.17 * e * motionAmt;
+              const snow = 0.05 * (1 - e) * motionAmt;
+              ox = amp * sin(t * f + i * 0.71)        + snow * sin(t * 0.6 + i);
+              oz = amp * sin(t * f * 0.83 + i * 0.37) + snow * cos(t * 0.5 + i * 1.3);
+              oy = amp * sin(t * f * 1.17 + i * 1.13) - Math.min(animT[i] * 0.22, 0.9);
+              c.multiplyScalar(1 + 0.08 * motionAmt * sin(t * 0.9 + i)); // 燠のかすかなくすぶり
+            }
+          } else {
+            if (s < 0.02) {
+              if (phase[i] === 2) { phase[i] = 3; animT[i] = 0; } // 明滅の果てに亡骸へ
+              continue;
+            }
+            c = colorForAge(age[i] > 0 ? age[i] : 1);
+            size = s;
+            glow = 1.0; // 白熱の芯の強さ
+            const youth = phase[i] === 1 ? exp(-animT[i] / 1.3) : 0; // 幼さ — 生まれた直後ほど1に近い
+
+            if (!reducedMotion && star) { // 揺蕩うのは生命だけ。機構は格子に整列する
+              // 漂い — 生きている光は格子点にじっと座らず、水中の生き物のように揺蕩う。
+              // 潮が満ちるほど大きく、幼い光ほど大きく身じろぐ
+              const f = 0.5 + jit * 0.45;
+              const amp = 0.17 * motionAmt * (1 + 0.5 * youth) * (1 + 0.25 * tide);
+              const qv = 0.022 * motionAmt;
+              ox = amp * sin(t * f + i * 0.71)        + qv * sin(t * 5.1 * jit + i * 2.7);
+              oy = amp * sin(t * f * 1.17 + i * 1.13);
+              oz = amp * sin(t * f * 0.83 + i * 0.37) + qv * cos(t * 4.3 * jit + i * 1.9);
+              // 呼吸 — 深くゆっくりとした律動の上に、細かなさざめき
+              size *= 1 + (0.05 * sin(t * 1.1 + i * 0.37) + 0.04 * sin(t * 1.9 * jit + i * 2.1)) * motionAmt;
+              // 灯りのゆらぎ — 生きた光は一定の明るさを保たない
+              glow *= 1 + 0.10 * motionAmt * sin(t * 2.3 + i * 1.7);
+              // 世代の潮 — 明るさの波が一世代にちょうど一巡、群体を斜めに渡っていく。
+              // ライフゲームの離散の鼓動を、連続した光の満ち引きとして見せる
+              const pulse = 1 + 0.08 * motionAmt * sin((x + y + z) * 0.45 - beatPh);
+              c.multiplyScalar(pulse);
+              size *= 1 + (pulse - 1) * 0.35;
+            }
+
+            if (phase[i] === 1) {
+              if (animT[i] >= BIRTH_DUR) phase[i] = 0;
+              else if (!star) {
+                // 機構の点灯：装飾のない一度きりの立ち上がり。震えない
+                const flash = Math.max(1 - animT[i] / 0.3, 0);
+                c.lerp(whiteHot, flash * 0.85);
+                glow *= 1 + 0.5 * flash;
+              } else {
+                // 誕生：閃光は打ち切られるのではなく、「鎮まりゆく震え」として
+                // 数秒かけて弱まり、定常の揺らぎへ切れ目なく溶けていく
+                const flash = Math.max(1 - animT[i] / BIRTH_FLASH, 0);
+                if (reducedMotion) {
+                  c.lerp(whiteHot, flash * 0.8);
+                  glow *= 1 + 0.6 * flash;
+                } else {
+                  const fast = sin(animT[i] * 20 + i);        // 閃光の速いまたたき
+                  const mid  = sin(animT[i] * 6.5 + i * 1.3); // 幼い光の震え（ゆっくり減衰）
+                  const flick = 0.65 + 0.35 * fast;
+                  c.lerp(whiteHot, Math.min(flash * flick, 1) * 0.8);
+                  glow *= 1 + 0.8 * flash * flick + 0.35 * youth * (0.5 + 0.5 * mid);
+                  size *= 1 + 0.3 * flash * flick + 0.12 * youth * mid;
+                }
+              }
+            } else if (phase[i] === 2) {
+              const env = Math.max(1 - animT[i] / DEATH_DUR, 0);
+              let dim;
+              if (!star) {
+                dim = 0.15 + 0.85 * env; // 機構の消灯：明滅しない。直線的に暗転する
+              } else {
+                // 消滅：ふいに翳るのではなく、まず静かに翳りはじめ、またたきながら弱まっていく
+                const onset = Math.min(animT[i] / 0.35, 1); // 翳りへの入り口はなだらかに
+                const flick = reducedMotion ? env : env * (0.5 + 0.5 * abs(sin(animT[i] * 14 + i)));
+                dim = 1 - onset * (1 - (0.15 + 0.85 * flick)); // 開始時は1（生と地続き）
+              }
+              c.multiplyScalar(dim);
+              glow *= dim;
+              if (env <= 0) { phase[i] = 3; animT[i] = 0; } // 尽きた後は残像・亡骸へ
+            }
+          }
+
+          if (star) {
+            size *= jit;                                         // 大きさの個体差
+            c.multiplyScalar(0.88 + 0.24 * (jit - 0.82) / 0.36); // 明るさの個体差
+          } // 結晶は寸分違わず同一 — 機構に個体差はない
+          const px = (x - HALF) * SPACING + ox;
+          const py = (y - HALF) * SPACING + oy;
+          const pz = (z - HALF) * SPACING + oz;
+
+          if (star) {
+            posAttr.setXYZ(count, px, py, pz);
+            colAttr.setXYZ(count, c.r, c.g, c.b);
+            sizeAttr.setX(count, STAR * size);
+            glowAttr.setX(count, glow);
+          } else {
+            // 光の結晶 — 白熱と奥行きの減光を色に焼き込み、走査線が一世代に一度、格子を走る
+            const fade = clamp(1.5 - hypot(px - camP.x, py - camP.y, pz - camP.z) / uFarV, 0.45, 1);
+            const band = reducedMotion ? 0 : exp(-(y - scan) * (y - scan) * 0.55);
+            cubeCol.copy(c)
+              .lerp(whiteHot, clamp((glow - 1) * 0.5, 0, 0.7))
+              .multiplyScalar((1 + 0.4 * band) * fade);
+            eR.set(spinPhase * 0.22, spinPhase * 0.16, 0); // 全結晶が一糸乱れず同じ向きに回る
+            m4.compose(vP.set(px, py, pz), qR.setFromEuler(eR), vS.setScalar(size * 0.62));
+            cubeMesh.setMatrixAt(count, m4);
+            cubeMesh.instanceColor.setXYZ(count, cubeCol.r, cubeCol.g, cubeCol.b);
+          }
+          instToCell[count] = i;
+          count++;
+        }
+
+    if (star) {
+      starGeo.setDrawRange(0, count);
+      for (const a of [posAttr, colAttr, sizeAttr, glowAttr]) a.needsUpdate = true;
+    } else {
+      cubeMesh.count = count;
+      cubeMesh.instanceMatrix.needsUpdate = true;
+      cubeMesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  // ------------------------- 入力（回転・距離・干渉／タッチ対応） -------------------------
+  const pointers = new Map(); // いま触れている指たち
+  let dragging = false, lastX = 0, lastY = 0, idleTime = 0;
+  let pressX = 0, pressY = 0, moved = false, pinchDist = 0;
+
+  canvas.addEventListener('pointerdown', e => {
+    canvas.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 1) {
+      dragging = true; moved = false;
+      lastX = pressX = e.clientX; lastY = pressY = e.clientY;
+    } else {
+      moved = true; // 二本目の指が触れたらタップ扱いにしない
+      const [a, b] = [...pointers.values()];
+      pinchDist = hypot(a.x - b.x, a.y - b.y);
+    }
+  });
+  canvas.addEventListener('pointermove', e => {
+    const p = pointers.get(e.pointerId);
+    if (!p) return;
+    p.x = e.clientX; p.y = e.clientY;
+    idleTime = 0;
+    if (pointers.size === 2) {
+      // ピンチ — 二本の指の距離で遠近（外部視点のみ）
+      const [a, b] = [...pointers.values()];
+      const d = hypot(a.x - b.x, a.y - b.y);
+      if (viewMode !== 'inside' && pinchDist > 0 && d > 0) {
+        orbit.radius = radiusLimits(orbit.radius * (pinchDist / d));
+      }
+      pinchDist = d;
+      return;
+    }
+    if (!dragging) return;
+    if (abs(e.clientX - pressX) + abs(e.clientY - pressY) > 6) moved = true;
+    if (moved) {
+      orbit.theta += (e.clientX - lastX) * 0.005;
+      orbit.phi = clamp(orbit.phi - (e.clientY - lastY) * 0.005, 0.15, PI - 0.15);
+    }
+    lastX = e.clientX; lastY = e.clientY;
+  });
+  function releasePointer(e) {
+    pointers.delete(e.pointerId);
+    if (pointers.size === 0) {
+      const wasTap = dragging && !moved;
+      dragging = false;
+      if (wasTap) {
+        // パネルが開いている時のタップは「閉じる」に充て、誤って生命を注入しない
+        if (document.body.classList.contains('panel-open') && isNarrow.matches) setPanelOpen(false);
+        else interact(e); // 動かさずに離した＝タップで生命を注入
+      }
+    } else if (pointers.size === 1) {
+      // ピンチから一本残った指へ、回転の基準を引き継ぐ
+      const [p] = pointers.values();
+      lastX = p.x; lastY = p.y;
+      pinchDist = 0;
+    }
+  }
+  canvas.addEventListener('pointerup', releasePointer);
+  canvas.addEventListener('pointercancel', releasePointer);
+  canvas.addEventListener('contextmenu', e => e.preventDefault()); // 長押しメニューを抑止
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    if (viewMode === 'inside') return; // 中に立っている間は距離の概念がない
+    orbit.radius = radiusLimits(orbit.radius + e.deltaY * 0.05);
+  }, { passive: false });
+
+  // ------------------------- 干渉：生命の注入 -------------------------
+  const raycaster = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  const camDir = new THREE.Vector3(), hitPoint = new THREE.Vector3();
+  const centerPlane = new THREE.Plane();
+
+  function interact(e) {
+    ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+    raycaster.setFromCamera(ndc, camera);
+
+    let gx, gy, gz, hitIdx = null;
+    if (cellStyle === 'star') {
+      raycaster.params.Points.threshold = 0.6;
+      const h = raycaster.intersectObject(stars);
+      if (h.length && h[0].index != null && h[0].index < starGeo.drawRange.count) hitIdx = h[0].index;
+    } else {
+      const h = raycaster.intersectObject(cubeMesh);
+      if (h.length && h[0].instanceId != null && h[0].instanceId < cubeMesh.count) hitIdx = h[0].instanceId;
+    }
+    if (hitIdx != null) {
+      // 既存の命に触れた → その場所を中心に
+      const ci = instToCell[hitIdx];
+      gx = ci % N; gy = floor(ci / N) % N; gz = floor(ci / (N * N));
+    } else {
+      if (viewMode === 'inside') {
+        raycaster.ray.at(N * 0.45, hitPoint); // 中に立っている時は、視線の先の一点に播く
+      } else {
+        // 空間をクリック → 格子中心を通りカメラに正対する面へ投影
+        camera.getWorldDirection(camDir);
+        centerPlane.setFromNormalAndCoplanarPoint(camDir.negate(), target);
+        if (!raycaster.ray.intersectPlane(centerPlane, hitPoint)) return;
+      }
+      gx = round(hitPoint.x / SPACING + HALF);
+      gy = round(hitPoint.y / SPACING + HALF);
+      gz = round(hitPoint.z / SPACING + HALF);
+      const margin = 3; // 檻から大きく外れたクリックは無視（外部視点のみ）
+      const out = v => v < -margin || v > N - 1 + margin;
+      if (viewMode !== 'inside' && (out(gx) || out(gy) || out(gz))) return;
+      gx = clamp(gx, 0, N - 1); gy = clamp(gy, 0, N - 1); gz = clamp(gz, 0, N - 1);
+    }
+    burst(gx, gy, gz);
+  }
+
+  function burst(cx, cy, cz) {
+    const R = 2; // 半径2セルの球状に播種
+    for (let dz = -R; dz <= R; dz++)
+      for (let dy = -R; dy <= R; dy++)
+        for (let dx = -R; dx <= R; dx++) {
+          if (dx*dx + dy*dy + dz*dz > R*R) continue;
+          const x = cx + dx, y = cy + dy, z = cz + dz;
+          if (x < 0 || x >= N || y < 0 || y >= N || z < 0 || z >= N) continue;
+          if (Math.random() < 0.7) {
+            const i = idx(x, y, z);
+            if (grid[i] === 0) { age[i] = 1; phase[i] = 1; animT[i] = 0; } // 注入された生命も明滅する
+            grid[i] = 1;
+            scaleTgt[i] = 1;
+          }
+        }
+    updateHud();
+  }
+
+  // ------------------------- UI -------------------------
+  const playBtn = $('playBtn'), viewBtn = $('viewBtn'), tuneBtn = $('tuneBtn'), panelFab = $('panelFab');
+  playBtn.addEventListener('click', () => {
+    playing = !playing;
+    playBtn.textContent = playing ? '一時停止' : '再生';
+    playBtn.setAttribute('aria-label', playBtn.textContent);
+  });
+  viewBtn.addEventListener('click', () => {
+    viewMode = viewMode === 'outside' ? 'inside' : 'outside';
+    viewBtn.textContent = viewMode === 'inside' ? '外から見る' : '中から見る';
+    camera.fov = viewMode === 'inside' ? 72 : 46; // 中では視野を広げて包まれる感覚に
+    camera.updateProjectionMatrix();
+    resize(); // ポイントサイズ換算と減光基準を更新
+  });
+  tuneBtn.addEventListener('click', () => {
+    tuneBtn.setAttribute('aria-expanded', String($('panel').classList.toggle('open')));
+  });
+  function setPanelOpen(open) {
+    document.body.classList.toggle('panel-open', open);
+    panelFab.setAttribute('aria-expanded', String(open));
+    panelFab.setAttribute('aria-label', open ? '操作パネルを閉じる' : '操作パネルを開く');
+  }
+  panelFab.addEventListener('click', () => setPanelOpen(!document.body.classList.contains('panel-open')));
+
+  on('resetBtn', 'click', seed);
+  on('gridSize', 'change', e => { allocate(+e.target.value); seed(); }); // 世界を作り直す
+  on('speed',    'input',  e => stepInterval = 1720 - +e.target.value);  // 右ほど速く
+  on('density',  'input',  e => seedDensity = +e.target.value / 100);
+  on('rule',     'change', e => { rule = RULES[e.target.value]; seed(); });
+  on('motion',   'input',  e => motionAmt = +e.target.value / 100);
+  on('spin',     'input',  e => spinAmt = +e.target.value / 100);
+  on('shape',    'change', e => {
+    cellStyle = e.target.value;
+    stars.visible = cellStyle === 'star';
+    cubeMesh.visible = !stars.visible;
+  });
+
+  // ------------------------- ループ -------------------------
+  function resize() {
+    const w = innerWidth, h = innerHeight;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    starMat.uniforms.uPx.value = h / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
+    starMat.uniforms.uFar.value = viewMode === 'inside' ? N * 1.4 : Math.max(fitRadius() * 1.3, 40);
+    nebulaMat.uniforms.uAspect.value = w / h;
+    renderer.clear(); // 蓄積バッファを一度リセット
+    if (!orbit.fitted) { orbit.radius = fitRadius(); orbit.fitted = true; }
+    orbit.radius = radiusLimits(orbit.radius);
+    applyCamera();
+  }
+  addEventListener('resize', resize);
+
+  let prev = performance.now();
+  function frame(now) {
+    const dt = Math.min((now - prev) / 1000, 0.1);
+    prev = now;
+
+    if (playing && now - lastStep >= stepInterval) {
+      step();
+      lastStep = now;
+    }
+    beatPh = ((now - lastStep) / stepInterval) * TAU; // 一時停止中も潮は流れ続ける
+    spinPhase += dt * spinAmt * (reducedMotion ? 0 : 1);
+
+    if (!dragging) {
+      idleTime += dt;
+      if (idleTime > 1.2) orbit.theta += orbit.autoSpeed * dt; // 静かな自動旋回
+    }
+    applyCamera();
+
+    if (!reducedMotion) {
+      dust.rotation.y += dt * 0.008;
+      nebulaMat.uniforms.uTime.value = now * 0.001;
+      cage.material.opacity = 0.17 + 0.06 * sin(now * 0.0004); // 檻もかすかに呼吸する
+    }
+
+    updateStars(dt);
+    renderer.clearDepth();
+    renderer.render(fadeScene, fadeCam); // 星雲を薄く重ね、前の光をにじませる
+    renderer.render(scene, camera);
+    requestAnimationFrame(frame);
+  }
+
+  allocate(N); // resize()もここで走る
+  seed();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
